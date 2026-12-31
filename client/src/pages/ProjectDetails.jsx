@@ -1,13 +1,22 @@
 import ProjectActions from './ProjectActions'
+import { useState } from 'react'
+import { RequestForm, Requests } from './Claims'
 import { Link, useNavigate, useParams } from 'react-router'
 import ProjectLoad from './ProjectLoad'
 
 export default function ProjectDetails() {
   const navigate = useNavigate()
   const { id } = useParams()
+  const [revision, setRevision] = useState(0)
+  const [notice, setNotice] = useState('')
+  function refresh(message = '') {
+    setNotice(message)
+    setRevision(value => value + 1)
+  }
   return <div className="narrow">
     <Link to="/">← All projects</Link>
-    <ProjectLoad path={`/projects/${encodeURIComponent(id)}`}>{({ project }) =>
+    {notice && <p role="alert">{notice}</p>}
+    <ProjectLoad key={revision} path={`/projects/${encodeURIComponent(id)}`}>{({ project }) =>
       <article>
         <small>{project.status} · {project.difficulty} · Generation {project.generation}</small>
         <h1>{project.title}</h1>
@@ -25,6 +34,9 @@ export default function ProjectDetails() {
         }).map(([key, label]) => project[key] && <section key={key}>
           <h2>{label}</h2><p>{project[key]}</p>
         </section>)}
+        {project.mine && <Requests project={project} refresh={refresh} />}
+        {project.canRequest && <RequestForm project={project} refresh={refresh} />}
+        {project.hasPending && <p role="status">Request pending. <Link to="/me">Manage requests</Link></p>}
       </article>}
     </ProjectLoad>
   </div>

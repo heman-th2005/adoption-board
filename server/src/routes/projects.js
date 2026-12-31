@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import Project from '../models/Project.js'
+import Claim from '../models/Claim.js'
 import { optionalAuth, requireAuth } from '../middleware/requireAuth.js'
 import { projectSchema, patchSchema } from '../validation/project.js'
 
@@ -51,7 +52,16 @@ router.post('/', requireAuth, validate(projectSchema), async (req, res) => {
 
 async function list(req, res, filter) {
   const rows = await Project.find(filter).sort({ createdAt: -1 })
-  res.json({ projects: await present(rows, req.user) })
+  const projects = await present(rows, req.user)
+  if (filter.owner && projects.length) {
+    const counts = await Claim.aggregate([
+      { $match: { project: { $in: projects.map(p => p._id) }, status: 'pending' } },
+      { $group: { _id: '$project', count: { $sum: 1 } } },
+    ])
+    const totals = new Map(counts.map(row => [String(row._id), row.count]))
+    for (const project of projects) project.pendingCount = totals.get(String(project._id)) ?? 0
+  }
+  res.json({ projects })
 }
 
 export const myProjects = [...requireAuth, (req, res) => list(req, res, { owner: req.user._id })]
@@ -68,7 +78,14 @@ async function load(req, res, next) {
 }
 
 router.get('/:id', optionalAuth, load, async (req, res) => {
+  const { mine } = permissions(req.project, req.user)
   const [project] = await present([req.project], req.user)
+  project.mine = mine
+  const eligible = Boolean(req.user && !mine && project.status === 'open')
+  project.hasPending = eligible && Boolean(await Claim.exists({
+    project: project._id, claimant: req.user._id, status: 'pending',
+  }))
+  project.canRequest = eligible && !project.hasPending
   res.json({ project })
 })
 
@@ -97,7 +114,11 @@ router.patch('/:id', requireAuth, load, authorize, validate(patchSchema), async 
 })
 
 router.delete('/:id', requireAuth, load, authorize, async (req, res) => {
-  const removed = await Project.findOneAndDelete(req.filter)
+  const removed = await Project.db.transaction(async session => {
+    const original = await Project.findOneAndDelete(req.filter, { session })
+    if (original) await Claim.deleteMany({ project: original._id }, { session })
+    return original
+  })
   if (!removed) return fail(res, 409, 'Project changed. Reload and try again.')
   res.json({ ok: true })
 })

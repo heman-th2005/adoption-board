@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken'
+import Claim from '../src/models/Claim.js'
 import User from '../src/models/User.js'
 const owner = 'a'.repeat(24)
 import test from 'node:test'
@@ -78,6 +79,10 @@ test('public reads, authenticated posting and chapter permissions', async t => {
   }))
   const update = t.mock.method(Project, 'findOneAndUpdate', () => record)
   const remove = t.mock.method(Project, 'findOneAndDelete', () => record)
+  const tx = {}
+  t.mock.method(Project.db, 'transaction', fn => fn(tx))
+  t.mock.method(Claim, 'aggregate', () => [{ _id: id, count: 2 }])
+  const cascade = t.mock.method(Claim, 'deleteMany', () => ({}))
   await api(401, '/projects', { body: input })
   await api(401, '/me/projects')
   const { data } = await api(201, '/projects', { cookie, body: input })
@@ -88,7 +93,7 @@ test('public reads, authenticated posting and chapter permissions', async t => {
   assert.deepEqual(filter, { status: 'open' })
   assert.deepEqual(publicList.data.projects[0].owner, { name: 'Ada' })
   assert.equal((await api(200, path)).data.project.canEdit, false)
-  await api(200, '/me/projects', { cookie })
+  assert.equal((await api(200, '/me/projects', { cookie })).data.projects[0].pendingCount, 2)
   assert.deepEqual(filter, { owner })
   records = []
   assert.deepEqual((await api(200, '/projects')).data.projects, [])
@@ -123,6 +128,8 @@ test('public reads, authenticated posting and chapter permissions', async t => {
   await api(409, path, del)
   Object.assign(record, { parent: null, generation: 1, root: id })
   await api(200, path, del)
+  assert.deepEqual(cascade.mock.calls[0].arguments, [{ project: id }, { session: tx }])
+  assert.equal(remove.mock.calls[0].arguments[1].session, tx)
   assert.deepEqual(remove.mock.calls[0].arguments[0], {
     _id: id, owner, status: { $in: ['open', 'active'] }, parent: null, generation: 1, root: id,
   })
@@ -133,6 +140,7 @@ test('public reads, authenticated posting and chapter permissions', async t => {
   await api(409, path, patch)
   await api(409, path, del)
   assert.equal(create.mock.callCount(), 1)
+  assert.equal(cascade.mock.callCount(), 1)
   create.mock.mockImplementation(() => { throw new Error('private details') })
   assert.doesNotMatch(JSON.stringify((await api(500, '/projects', { cookie, body: input })).data), /private details/)
 })

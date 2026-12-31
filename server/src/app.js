@@ -1,5 +1,6 @@
 import cookieParser from 'cookie-parser';
 import auth from './routes/auth.js';
+import claims from './routes/claims.js';
 import express from 'express';
 import mongoose from 'mongoose';
 import projects, { myProjects } from './routes/projects.js';
@@ -26,6 +27,7 @@ app.get('/api/health', (req, res) => {
 
 app.get('/api/me/projects', myProjects);
 app.use('/api/projects', projects);
+app.use('/api', claims);
 
 app.use('/api', (req, res) => {
   res.status(404).json({ error: { message: 'API route not found', fields: {} } });
