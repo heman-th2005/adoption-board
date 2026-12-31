@@ -1,5 +1,8 @@
+import { signingKey } from './middleware/requireAuth.js'
 import mongoose from 'mongoose';
 import app from './app.js';
+
+signingKey()
 
 const port = process.env.PORT || 4000;
 const uri = process.env.MONGODB_URI?.trim();

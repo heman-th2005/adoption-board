@@ -1,11 +1,19 @@
+import cookieParser from 'cookie-parser';
+import auth from './routes/auth.js';
 import express from 'express';
 import mongoose from 'mongoose';
-import projects from './routes/projects.js';
+import projects, { myProjects } from './routes/projects.js';
 
 const app = express();
 const mongoStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
 
+app.use(cookieParser());
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 app.use(express.json());
+app.use('/api/auth', auth);
 
 app.get('/api/health', (req, res) => {
   const mongodb = mongoStates[mongoose.connection.readyState] ?? 'unknown';
@@ -16,6 +24,7 @@ app.get('/api/health', (req, res) => {
   res.status(503).json({ status: 'unavailable', mongodb });
 });
 
+app.get('/api/me/projects', myProjects);
 app.use('/api/projects', projects);
 
 app.use('/api', (req, res) => {

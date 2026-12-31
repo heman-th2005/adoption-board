@@ -1,7 +1,9 @@
-import { Link, useParams } from 'react-router'
+import ProjectActions from './ProjectActions'
+import { Link, useNavigate, useParams } from 'react-router'
 import ProjectLoad from './ProjectLoad'
 
 export default function ProjectDetails() {
+  const navigate = useNavigate()
   const { id } = useParams()
   return <div className="narrow">
     <Link to="/">← All projects</Link>
@@ -9,6 +11,8 @@ export default function ProjectDetails() {
       <article>
         <small>{project.status} · {project.difficulty} · Generation {project.generation}</small>
         <h1>{project.title}</h1>
+        {project.owner && <p>By {project.owner.name}</p>}
+        <ProjectActions project={project} onDeleted={() => navigate('/me', { replace: true })} />
         <p>{project.summary}</p>
         <p>{project.techStack?.join(' · ')}</p>
         <nav>

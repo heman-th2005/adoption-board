@@ -10,6 +10,7 @@ export default function Browse() {
         <article key={project._id}>
           <small>{project.difficulty}</small>
           <h2><Link to={`/projects/${project._id}`}>{project.title}</Link></h2>
+          {project.owner && <p>By {project.owner.name}</p>}
           <p>{project.summary}</p>
           <div className="tags">{project.techStack?.map((tag, i) =>
             <span key={i}>{tag}</span>)}</div>

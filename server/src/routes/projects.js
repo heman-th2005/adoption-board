@@ -1,37 +1,105 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import Project from '../models/Project.js'
-import { projectSchema } from '../validation/project.js'
+import { optionalAuth, requireAuth } from '../middleware/requireAuth.js'
+import { projectSchema, patchSchema } from '../validation/project.js'
 
 const router = Router()
 const projectId = z.string().regex(/^[a-fA-F0-9]{24}$/)
 
-router.post('/', async (req, res) => {
-  const result = projectSchema.safeParse(req.body)
-  if (!result.success) {
-    const { fieldErrors, formErrors } = z.flattenError(result.error)
-    const message = formErrors[0] ?? 'Check the highlighted fields.'
-    return res.status(400).json({ error: { message, fields: fieldErrors } })
+const editable = ['open', 'active']
+
+function permissions(project, user) {
+  const owner = project.owner?._id ?? project.owner
+  const mine = Boolean(user && owner && String(owner) === String(user._id))
+  const canEdit = mine && editable.includes(project.status)
+  const canDelete = canEdit && project.parent === null && project.generation === 1 &&
+    String(project.root) === String(project._id)
+  return { mine, canEdit, canDelete }
+}
+
+async function present(rows, user) {
+  const projects = await Project.populate(rows, { path: 'owner', select: 'name' })
+  return projects.map(project => {
+    const { canEdit, canDelete } = permissions(project, user)
+    const owner = project.owner ? { name: project.owner.name } : null
+    return { ...(project.toObject?.() ?? project), owner, canEdit, canDelete }
+  })
+}
+
+function fail(res, status, message, fields = {}) {
+  return res.status(status).json({ error: { message, fields } })
+}
+
+function validate(schema) {
+  return (req, res, next) => {
+    const result = schema.safeParse(req.body)
+    if (!result.success) {
+      const { fieldErrors, formErrors } = z.flattenError(result.error)
+      return fail(res, 400, formErrors[0] ?? 'Check the highlighted fields.', fieldErrors)
+    }
+    req.body = result.data
+    next()
   }
-  const project = await Project.create(result.data)
+}
+
+router.post('/', requireAuth, validate(projectSchema), async (req, res) => {
+  const created = await Project.create({ ...req.body, owner: req.user._id })
+  const [project] = await present([created], req.user)
   res.status(201).json({ project })
 })
 
-router.get('/', async (req, res) => {
-  const projects = await Project.find({ status: 'open' }).sort({ createdAt: -1 })
-  res.json({ projects })
-})
+async function list(req, res, filter) {
+  const rows = await Project.find(filter).sort({ createdAt: -1 })
+  res.json({ projects: await present(rows, req.user) })
+}
 
-router.get('/:id', async (req, res) => {
+export const myProjects = [...requireAuth, (req, res) => list(req, res, { owner: req.user._id })]
+router.get('/', optionalAuth, (req, res) => list(req, res, { status: 'open' }))
+
+async function load(req, res, next) {
   if (!projectId.safeParse(req.params.id).success) {
     const message = 'Invalid project ID.'
-    return res.status(400).json({ error: { message, fields: { id: [message] } } })
+    return fail(res, 400, message, { id: [message] })
   }
-  const project = await Project.findById(req.params.id)
-  if (!project) {
-    return res.status(404).json({ error: { message: 'Project not found.', fields: {} } })
-  }
+  req.project = await Project.findById(req.params.id)
+  if (!req.project) return fail(res, 404, 'Project not found.')
+  next()
+}
+
+router.get('/:id', optionalAuth, load, async (req, res) => {
+  const [project] = await present([req.project], req.user)
   res.json({ project })
+})
+
+function authorize(req, res, next) {
+  const { mine, canEdit, canDelete } = permissions(req.project, req.user)
+  if (!mine) return fail(res, 403, 'Only the owner can change this project.')
+  const deleting = req.method === 'DELETE'
+  if (!(deleting ? canDelete : canEdit)) return fail(res, 409, 'This chapter cannot be changed that way.')
+  // Repeat the eligibility checks in the write in case the chapter changed after load.
+  const _id = req.project._id
+  req.filter = { _id, owner: req.user._id, status: { $in: editable } }
+  if (deleting) Object.assign(req.filter, { parent: null, generation: 1, root: _id })
+  next()
+}
+
+router.patch('/:id', requireAuth, load, authorize, validate(patchSchema), async (req, res) => {
+  const update = { $set: req.body }
+  if ('demoUrl' in req.body && !req.body.demoUrl) {
+    delete update.$set.demoUrl
+    update.$unset = { demoUrl: 1 }
+  }
+  const saved = await Project.findOneAndUpdate(req.filter, update, { returnDocument: 'after', runValidators: true })
+  if (!saved) return fail(res, 409, 'Project changed. Reload and try again.')
+  const [project] = await present([saved], req.user)
+  res.json({ project })
+})
+
+router.delete('/:id', requireAuth, load, authorize, async (req, res) => {
+  const removed = await Project.findOneAndDelete(req.filter)
+  if (!removed) return fail(res, 409, 'Project changed. Reload and try again.')
+  res.json({ ok: true })
 })
 
 export default router

@@ -42,3 +42,11 @@ button:hover, .button:hover { background: #044638; color: white; }
 button:disabled { opacity: .65; cursor: wait; }
 [role=alert] { display: block; color: #a22b24; }
 [aria-invalid=true] { outline: 2px solid #a22b24; }
+nav button { width: auto; }
+[role="alert"] { color: #942e22; }
+.actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.actions .danger { background: #942e22; color: white; }
+@media (max-width: 36rem) {
+  header nav { gap: .75rem; }
+  .narrow { min-width: 0; }
+}

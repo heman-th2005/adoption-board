@@ -1,8 +1,9 @@
+import jwt from 'jsonwebtoken'
+import User from '../src/models/User.js'
+const owner = 'a'.repeat(24)
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { IncomingMessage, ServerResponse } from 'node:http'
-import { Socket } from 'node:net'
-import app from '../src/app.js'
+import { api } from './request.js'
 import Project from '../src/models/Project.js'
 import { projectSchema } from '../src/validation/project.js'
 
@@ -17,9 +18,11 @@ test('trim, discard agreement and blank demo, apply storage defaults', async () 
   assert.equal(data.demoUrl, undefined)
   assert.ok(!('agreeToContinue' in data))
   const project = new Project(data)
+  await assert.rejects(project.validate(), /owner/)
+  project.owner = owner
   await project.validate()
   assert.equal(project.difficulty, 'beginner')
-  assert.equal(project.owner, undefined)
+  assert.equal(String(project.owner), owner)
   assert.equal(project.status, 'open')
   assert.equal(project.generation, 1)
   assert.equal(project.parent, null)
@@ -51,59 +54,85 @@ test('reject invalid fields and protected keys', () => {
   ]) assert.equal(projectSchema.safeParse({ ...input, ...change }).success, false)
 })
 
-test('project API with database stand-ins', async t => {
-  // Exercise Express and its JSON parser entirely in memory.
-  async function request(status, path = '', body) {
-    const req = new IncomingMessage(new Socket())
-    req.url = '/api/projects' + path
-    req.method = body === undefined ? 'GET' : 'POST'
-    if (body !== undefined) {
-      req.headers['content-type'] = 'application/json'
-      req.headers['content-length'] = String(Buffer.byteLength(body))
-      req.push(Buffer.from(body))
-    }
-    req.complete = true
-    req.push(null)
-    const res = new ServerResponse(req)
-    const payload = await new Promise((resolve, reject) => {
-      res.end = resolve
-      app(req, res, reject)
-    })
-    const data = JSON.parse(payload)
-    assert.equal(res.statusCode, status, JSON.stringify(data))
-    if (status >= 400) {
-      assert.ok(data.error.message)
-      assert.ok(data.error.fields)
-    }
-    return data
-  }
+test('public reads, authenticated posting and chapter permissions', async t => {
   const id = '123456789012345678901234'
-  const record = { _id: id, title: 'Board' }
+  const other = 'b'.repeat(24)
+  const path = '/projects/' + id
+  const session = sub => 'session=' + jwt.sign({ sub }, process.env.JWT_SECRET, { expiresIn: 60 })
+  const cookie = session(owner)
+  t.mock.method(User, 'findById', _id => ({ _id }))
+  const record = { _id: id, owner, title: 'Board', status: 'open', root: id, generation: 1, parent: null }
   const create = t.mock.method(Project, 'create', () => record)
+  t.mock.method(Project, 'populate', rows => rows.map(row => ({
+    ...row, owner: { _id: row.owner, name: 'Ada', email: 'private', passwordHash: 'secret' },
+  })))
+  t.mock.method(Project, 'findById', key => key === id ? record : null)
+  let filter
   let records = [record]
-  t.mock.method(Project, 'find', filter => ({
+  t.mock.method(Project, 'find', query => ({
     sort(order) {
-      assert.deepEqual(filter, { status: 'open' })
+      filter = query
       assert.deepEqual(order, { createdAt: -1 })
       return records
     },
   }))
-  t.mock.method(Project, 'findById', key => key === id ? record : null)
-  assert.deepEqual(await request(201, '', JSON.stringify(input)), { project: record })
-  assert.deepEqual(create.mock.calls[0].arguments[0], projectSchema.parse(input))
-  assert.deepEqual(await request(200), { projects: [record] })
+  const update = t.mock.method(Project, 'findOneAndUpdate', () => record)
+  const remove = t.mock.method(Project, 'findOneAndDelete', () => record)
+  await api(401, '/projects', { body: input })
+  await api(401, '/me/projects')
+  const { data } = await api(201, '/projects', { cookie, body: input })
+  assert.deepEqual(create.mock.calls[0].arguments[0], { ...projectSchema.parse(input), owner })
+  assert.deepEqual(data.project.owner, { name: 'Ada' })
+  assert.equal(data.project.canDelete, true)
+  const publicList = await api(200, '/projects')
+  assert.deepEqual(filter, { status: 'open' })
+  assert.deepEqual(publicList.data.projects[0].owner, { name: 'Ada' })
+  assert.equal((await api(200, path)).data.project.canEdit, false)
+  await api(200, '/me/projects', { cookie })
+  assert.deepEqual(filter, { owner })
   records = []
-  assert.deepEqual(await request(200), { projects: [] })
-  for (const key of ['owner', 'status', 'parent', 'root', 'generation']) {
-    await request(400, '', JSON.stringify({ ...input, [key]: key === 'generation' ? 2 : id }))
+  assert.deepEqual((await api(200, '/projects')).data.projects, [])
+  await api(404, '/projects/' + '0'.repeat(24))
+  await api(400, '/projects/bad')
+  for (const body of ['{', {}]) await api(400, '/projects', { cookie, body })
+  await api(413, '/projects', { cookie, body: { title: 'x'.repeat(110000) } })
+  const patch = { method: 'PATCH', cookie, body: { title: 'Updated' } }
+  const del = { method: 'DELETE', cookie }
+  for (const key of ['owner', 'status', 'parent', 'root', 'generation', '_id']) {
+    await api(400, '/projects', { cookie, body: { ...input, [key]: id } })
+    await api(400, path, { ...patch, body: { title: 'Updated', [key]: id } })
   }
-  assert.deepEqual(await request(200, '/' + id), { project: record })
-  await request(404, '/' + '0'.repeat(24))
-  await request(400, '/bad')
-  await request(400, '', '{')
-  await request(413, '', JSON.stringify({ title: 'x'.repeat(110000) }))
-  assert.ok((await request(400, '', '{}')).error.fields.agreeToContinue)
+  await api(400, path, { ...patch, body: {} })
+  for (const options of [patch, del]) {
+    await api(401, path, { ...options, cookie: undefined })
+    await api(403, path, { ...options, cookie: session(other) })
+    for (const status of ['adopted', 'final']) {
+      record.status = status
+      await api(409, path, options)
+    }
+    record.status = 'open'
+  }
+  assert.equal(update.mock.callCount() + remove.mock.callCount(), 0)
+  await api(200, path, patch)
+  assert.equal(update.mock.calls[0].arguments[0].owner, owner)
+  record.parent = other
+  record.generation = 2
+  record.root = other
+  record.status = 'active'
+  await api(200, path, patch)
+  await api(409, path, del)
+  Object.assign(record, { parent: null, generation: 1, root: id })
+  await api(200, path, del)
+  assert.deepEqual(remove.mock.calls[0].arguments[0], {
+    _id: id, owner, status: { $in: ['open', 'active'] }, parent: null, generation: 1, root: id,
+  })
+  await api(200, path, { ...patch, body: { demoUrl: '' } })
+  assert.deepEqual(update.mock.calls.at(-1).arguments[1].$unset, { demoUrl: 1 })
+  update.mock.mockImplementation(() => null)
+  remove.mock.mockImplementation(() => null)
+  await api(409, path, patch)
+  await api(409, path, del)
   assert.equal(create.mock.callCount(), 1)
   create.mock.mockImplementation(() => { throw new Error('private details') })
-  assert.doesNotMatch(JSON.stringify(await request(500, '', JSON.stringify(input))), /private details/)
+  assert.doesNotMatch(JSON.stringify((await api(500, '/projects', { cookie, body: input })).data), /private details/)
 })

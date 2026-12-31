@@ -14,7 +14,7 @@ const fields = [
   ['nextSteps', 'Next steps', { rows: 3, maxLength: 1500 }],
 ]
 
-export default function NewProject() {
+export default function NewProject({ initial }) {
   const navigate = useNavigate()
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState({})
@@ -24,7 +24,7 @@ export default function NewProject() {
     if (saving) return
     const form = new FormData(event.currentTarget)
     const data = Object.fromEntries(form)
-    data.agreeToContinue = form.has('agreeToContinue')
+    if (!initial) data.agreeToContinue = form.has('agreeToContinue')
     data.techStack = data.techStack.split(',').map(tag => tag.trim()).filter(Boolean)
     if (data.techStack.length > 10) {
       setErrors({ techStack: ['Enter up to 10 technologies.'] })
@@ -33,45 +33,46 @@ export default function NewProject() {
     setSaving(true)
     setErrors({})
     try {
-      const { project } = await fetchJson('/projects', {
-        method: 'POST',
+      const { project } = await fetchJson(initial ? '/projects/' + initial._id : '/projects', {
+        method: initial ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       })
       navigate('/projects/' + project._id, { replace: true })
     } catch (error) {
       const problem = error.data?.error
-      setErrors({ ...problem?.fields, general: problem?.message || 'Could not post. Please try again.' })
+      setErrors({ ...problem?.fields, general: problem?.message || 'Could not save. Please try again.' })
       setSaving(false)
     }
   }
 
   return <div className="narrow">
-    <h1>Post a project</h1>
+    <h1>{initial ? 'Edit project' : 'Post a project'}</h1>
     <p>Fields marked * are required. Use HTTP or HTTPS links.</p>
     <form onSubmit={submit}>
       {fields.map(([name, label, props]) => {
         const Control = props.rows ? 'textarea' : 'input'
         return <label key={name}>
           {label}{props.required && ' *'}
-          <Control name={name} {...props} aria-invalid={Boolean(errors[name])} />
+          <Control name={name} {...props}
+            defaultValue={name === 'techStack' ? initial?.techStack?.join(', ') : initial?.[name]} aria-invalid={Boolean(errors[name])} />
           {errors[name] && <span role="alert">{errors[name][0]}</span>}
         </label>
       })}
       <label>Difficulty
-        <select name="difficulty">
+        <select name="difficulty" defaultValue={initial?.difficulty}>
           <option value="beginner">Beginner</option>
           <option value="intermediate">Intermediate</option>
           <option value="advanced">Advanced</option>
         </select>
         {errors.difficulty && <span role="alert">{errors.difficulty[0]}</span>}
       </label>
-      <label>
+      {!initial && <label>
         <input type="checkbox" name="agreeToContinue" required /> I agree that others may continue this code. *
         {errors.agreeToContinue && <span role="alert">{errors.agreeToContinue[0]}</span>}
-      </label>
+      </label>}
       {errors.general && <div role="alert">{errors.general}</div>}
-      <button disabled={saving}>{saving ? 'Posting…' : 'Post project'}</button>
+      <button disabled={saving}>{saving ? 'Saving…' : initial ? 'Save changes' : 'Post project'}</button>
     </form>
   </div>
 }

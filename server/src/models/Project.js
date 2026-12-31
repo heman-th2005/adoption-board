@@ -20,7 +20,7 @@ const schema = new Schema({
   repoUrl: { ...link, required: true },
   demoUrl: { ...link, set: value => typeof value === 'string' && !value.trim() ? undefined : value },
   difficulty: { type: String, enum: difficulties, default: 'beginner', required: true },
-  owner: { type: Schema.Types.ObjectId, ref: 'User' },
+  owner: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   status: { type: String, default: 'open' },
   parent: { ...projectRef, default: null },
   root: { ...projectRef, required: true },

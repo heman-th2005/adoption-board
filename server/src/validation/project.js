@@ -13,7 +13,7 @@ export function isWebUrl(value) {
 const link = z.string().trim().refine(isWebUrl, 'Enter an HTTP or HTTPS URL')
 const notes = z.string().trim().max(1500)
 
-export const projectSchema = z.strictObject({
+const editable = z.strictObject({
   title: z.string().trim().min(3).max(80),
   summary: z.string().trim().min(1).max(160),
   description: z.string().trim().max(3000).optional(),
@@ -24,6 +24,11 @@ export const projectSchema = z.strictObject({
   repoUrl: link,
   demoUrl: z.preprocess(value => typeof value === 'string' && !value.trim() ? undefined : value, link.optional()),
   difficulty: z.enum(difficulties).optional(),
+})
+
+export const patchSchema = editable.partial().refine(data => Object.keys(data).length > 0, 'Provide a field to edit.')
+
+export const projectSchema = editable.extend({
   agreeToContinue: z.literal(true, { error: 'Please confirm others may continue the project.' }),
 }).transform(data => {
   delete data.agreeToContinue
