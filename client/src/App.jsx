@@ -1,5 +1,35 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { fetchJson } from './api'
 import './App.css'
+
+function BackendHealth() {
+  const [message, setMessage] = useState('Checking backend…')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+
+    async function checkHealth() {
+      try {
+        const health = await fetchJson('/health', { signal })
+        if (signal.aborted) return
+        setMessage(health.status === 'ok' && health.mongodb === 'connected'
+          ? 'Backend online · MongoDB connected'
+          : 'Backend health unknown')
+      } catch (error) {
+        if (signal.aborted) return
+        setMessage(error.status === 503 && error.data?.mongodb
+          ? `Backend unavailable · MongoDB ${error.data.mongodb}`
+          : 'Could not reach the backend')
+      }
+    }
+
+    checkHealth()
+    return () => controller.abort()
+  }, [])
+
+  return <p role="status">{message}</p>
+}
 
 function App() {
   const [projects, setProjects] = useState([])
@@ -24,6 +54,7 @@ function App() {
   return (
     <main id="center">
       <h1>Projects</h1>
+      <BackendHealth />
       <form onSubmit={addProject}>
         <label htmlFor="project-name">Project name</label>{' '}
         <input
