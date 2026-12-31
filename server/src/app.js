@@ -1,5 +1,6 @@
 import express from 'express';
 import mongoose from 'mongoose';
+import projects from './routes/projects.js';
 
 const app = express();
 const mongoStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
@@ -15,8 +16,19 @@ app.get('/api/health', (req, res) => {
   res.status(503).json({ status: 'unavailable', mongodb });
 });
 
+app.use('/api/projects', projects);
+
 app.use('/api', (req, res) => {
-  res.status(404).json({ error: { message: 'API route not found' } });
+  res.status(404).json({ error: { message: 'API route not found', fields: {} } });
+});
+
+app.use('/api', (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  const message = status === 413 ? 'Request body too large.'
+    : status === 500 ? 'Unable to process the request.'
+    : 'Invalid request. Check the JSON body and URL.';
+  res.status(status).json({ error: { message, fields: {} } });
 });
 
 export default app;
