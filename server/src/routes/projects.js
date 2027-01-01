@@ -3,7 +3,7 @@ import { z } from 'zod'
 import Project from '../models/Project.js'
 import Claim from '../models/Claim.js'
 import { optionalAuth, requireAuth } from '../middleware/requireAuth.js'
-import { projectSchema, patchSchema } from '../validation/project.js'
+import { projectSchema, patchSchema, releaseSchema } from '../validation/project.js'
 
 const router = Router()
 const projectId = z.string().regex(/^[a-fA-F0-9]{24}$/)
@@ -88,6 +88,49 @@ router.get('/:id', optionalAuth, load, async (req, res) => {
   project.canRequest = eligible && !project.hasPending
   res.json({ project })
 })
+
+router.get('/:id/lineage', load, async (req, res) => {
+  const chapters = await Project.find({ root: req.project.root }, 'generation status owner')
+    .sort({ generation: 1 })
+  const rows = await Project.populate(chapters, { path: 'owner', select: 'name' })
+  const lineage = rows.map(({ _id, generation, status, owner }) => ({
+    _id, generation, status, owner: owner ? { name: owner.name } : null,
+  }))
+  res.json({ lineage })
+})
+
+function transition(from, to) {
+  return [
+    requireAuth, load,
+    (req, res, next) => {
+      if (!permissions(req.project, req.user).mine) return fail(res, 403, 'Only the owner can change this project.')
+      if (req.project.status !== from) return fail(res, 409, 'This chapter cannot change status that way.')
+      next()
+    },
+    ...(to === 'open' ? [validate(releaseSchema)] : []),
+    async (req, res) => {
+      const filter = { _id: req.project._id, owner: req.user._id, status: from }
+      const changes = to === 'open' ? { ...req.body, status: to } : { status: to }
+      const save = session => Project.findOneAndUpdate(filter, { $set: changes },
+        { session, returnDocument: 'after', runValidators: true })
+
+      // Claim submission and adoption also write the chapter before committing.
+      const saved = from === 'open' ? await Project.db.transaction(async session => {
+        const chapter = await save(session)
+        if (chapter) await Claim.updateMany({ project: chapter._id, status: 'pending' },
+          { $set: { status: 'declined' } }, { session })
+        return chapter
+      }) : await save()
+      if (!saved) return fail(res, 409, 'Project changed. Reload and try again.')
+      const [project] = await present([saved], req.user)
+      res.json({ project })
+    },
+  ]
+}
+
+router.post('/:id/release', ...transition('active', 'open'))
+router.post('/:id/unlist', ...transition('open', 'active'))
+router.post('/:id/complete', ...transition('active', 'completed'))
 
 function authorize(req, res, next) {
   const { mine, canEdit, canDelete } = permissions(req.project, req.user)

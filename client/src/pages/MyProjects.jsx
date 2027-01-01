@@ -20,7 +20,7 @@ export default function MyProjects() {
           <h2><Link to={'/projects/' + project._id}>{project.title}</Link></h2>
           <p>{project.summary}</p>
           <p><Link to={'/projects/' + project._id}>View adoption requests ({project.pendingCount} pending)</Link></p>
-          <ProjectActions project={project} onDeleted={() => refresh()} />
+          <ProjectActions project={project} refresh={refresh} onDeleted={() => refresh()} />
         </article>)}</div>
       : <p>You haven’t posted any projects yet. <Link to="/projects/new">Post your first project</Link></p>}
     </ProjectLoad>

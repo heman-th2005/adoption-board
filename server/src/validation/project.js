@@ -13,6 +13,11 @@ export function isWebUrl(value) {
 const link = z.string().trim().refine(isWebUrl, 'Enter an HTTP or HTTPS URL')
 const notes = z.string().trim().max(1500)
 
+export const releaseSchema = z.strictObject({
+  stuckAt: notes.min(1),
+  nextSteps: notes.min(1),
+})
+
 const editable = z.strictObject({
   title: z.string().trim().min(3).max(80),
   summary: z.string().trim().min(1).max(160),
