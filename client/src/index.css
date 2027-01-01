@@ -1,16 +1,18 @@
 * { box-sizing: border-box; }
 body {
   margin: 0;
-  background: #f6f8f7;
+  background: linear-gradient(#e6f4ed, #f6f8f7 22rem) no-repeat #f6f8f7;
   color: #193632;
   font: 1rem/1.55 system-ui, sans-serif;
   overflow-wrap: anywhere;
 }
 a { color: #076654; text-underline-offset: .2em; }
 a:hover { color: #033c33; }
-:focus-visible { outline: 3px solid #bb6400; outline-offset: 3px; }
+:focus-visible { outline: 3px solid #894600; outline-offset: 3px; }
 h1, h2 { margin: .5em 0; line-height: 1.2; letter-spacing: -.03em; }
 h1 { font-size: clamp(2rem, 5vw, 3rem); }
 h2 { font-size: 1.35rem; }
 p { color: #435954; white-space: pre-wrap; }
 button, input, textarea, select { font: inherit; color: inherit; }
+button, input:not([type=checkbox]), select { min-height: 44px; }
+input[type=checkbox] { accent-color: #086450; width: 1.2rem; height: 1.2rem; vertical-align: middle; }

@@ -13,6 +13,15 @@ export function isWebUrl(value) {
 const link = z.string().trim().refine(isWebUrl, 'Enter an HTTP or HTTPS URL')
 const notes = z.string().trim().max(1500)
 
+const searchTerm = z.string().trim().min(1).max(160).optional()
+export const browseSchema = z.strictObject({
+  q: searchTerm,
+  tech: searchTerm,
+  status: z.enum(['open', 'active', 'passed_on', 'completed']).default('open'),
+  page: z.string().regex(/^[1-9]\d*$/).transform(Number)
+    .refine(page => Number.isSafeInteger((page - 1) * 10), 'Invalid page').default(1),
+})
+
 export const releaseSchema = z.strictObject({
   stuckAt: notes.min(1),
   nextSteps: notes.min(1),

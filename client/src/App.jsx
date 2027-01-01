@@ -28,9 +28,10 @@ function Board() {
     }
   }
   return <>
+    <a className="skip" href="#content">Skip to content</a>
     <header>
       <Link className="brand" to="/">Project Adoption Board</Link>
-      <nav>
+      <nav aria-label="Main">
         <NavLink to="/">Browse</NavLink>
         {loading ? <span role="status">Checking session…</span>
           : failed ? <div role="alert">Session unavailable. <button onClick={retry}>Retry</button></div>
@@ -45,7 +46,7 @@ function Board() {
           </>}
       </nav>
     </header>
-    <main>
+    <main id="content" tabIndex={-1}>
       <Routes key={user?._id ?? 'visitor'}>
         <Route path="/" element={<Browse />} />
         <Route path="/login" element={<AuthPage key="login" />} />

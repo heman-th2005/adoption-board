@@ -3,7 +3,7 @@ import { z } from 'zod'
 import Project from '../models/Project.js'
 import Claim from '../models/Claim.js'
 import { optionalAuth, requireAuth } from '../middleware/requireAuth.js'
-import { projectSchema, patchSchema, releaseSchema } from '../validation/project.js'
+import { browseSchema, projectSchema, patchSchema, releaseSchema } from '../validation/project.js'
 
 const router = Router()
 const projectId = z.string().regex(/^[a-fA-F0-9]{24}$/)
@@ -65,7 +65,33 @@ async function list(req, res, filter) {
 }
 
 export const myProjects = [...requireAuth, (req, res) => list(req, res, { owner: req.user._id })]
-router.get('/', optionalAuth, (req, res) => list(req, res, { status: 'open' }))
+
+function escapePattern(value) {
+  return value.replace(/[.*+?^$()|[\]{}\\]/g, '\\$&')
+}
+
+router.get('/', optionalAuth, async (req, res) => {
+  const result = browseSchema.safeParse(req.query)
+  if (!result.success) {
+    return fail(res, 400, 'Invalid project filters.', z.flattenError(result.error).fieldErrors)
+  }
+  const { q, tech, status, page } = result.data
+  const filter = { status }
+  if (q) {
+    const pattern = new RegExp(escapePattern(q), 'i')
+    filter.$or = [{ title: pattern }, { summary: pattern }]
+  }
+  if (tech) filter.techStack = new RegExp('^' + escapePattern(tech) + '$', 'i')
+  const size = 10
+  const [rows, totalResults] = await Promise.all([
+    Project.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * size).limit(size),
+    Project.countDocuments(filter),
+  ])
+  res.json({
+    projects: await present(rows, req.user),
+    pagination: { page, totalPages: Math.ceil(totalResults / size), totalResults },
+  })
+})
 
 async function load(req, res, next) {
   if (!projectId.safeParse(req.params.id).success) {

@@ -8,6 +8,51 @@ import { api } from './request.js'
 import Project from '../src/models/Project.js'
 import { projectSchema } from '../src/validation/project.js'
 
+test('browse validates before querying', async t => {
+  const find = t.mock.method(Project, 'find', () => {})
+  const count = t.mock.method(Project, 'countDocuments', () => 0)
+  for (const query of ['page=0', 'page=-2', 'page=1.5', 'page=1e2', 'page=9007199254740991',
+    'status=unknown', 'q=a&q=b', 'tech=', 'q=%20', 'tech[x]=a', 'extra=x', 'q=' + 'x'.repeat(161)]) {
+    await api(400, '/projects?' + query)
+  }
+  assert.equal(find.mock.callCount() + count.mock.callCount(), 0)
+})
+
+test('browse combines literal filters and paginates tied timestamps', async t => {
+  const rows = Array.from({ length: 11 }, (_, i) => ({ _id: 11 - i, createdAt: 123 }))
+  let filter
+  t.mock.method(Project, 'populate', items => items)
+  t.mock.method(Project, 'countDocuments', query => {
+    assert.deepEqual(query, filter)
+    return rows.length
+  })
+  t.mock.method(Project, 'find', query => {
+    filter = query
+    return { sort(order) {
+      assert.deepEqual(order, { createdAt: -1, _id: -1 })
+      return { skip: n => ({ limit: size => rows.slice(n, n + size) }) }
+    } }
+  })
+  for (const status of ['open', 'active', 'passed_on', 'completed']) {
+    const path = '/projects?q=A.*&tech=C%2B%2B&status=' + status
+    const first = await api(200, path)
+    assert.equal(filter.status, status)
+    assert.ok(filter.techStack.test('c++'))
+    assert.ok(!filter.techStack.test('C++17'))
+    for (const pattern of [filter.$or[0].title, filter.$or[1].summary]) {
+      assert.ok(pattern.test('prefix a.*'))
+      assert.ok(!pattern.test('abc'))
+    }
+    assert.equal(first.data.projects.length, 10)
+    const { data } = await api(200, path + '&page=2')
+    assert.deepEqual(data.pagination, { page: 2, totalPages: 2, totalResults: 11 })
+    assert.deepEqual(data.projects.map(p => p._id), [1])
+    assert.deepEqual((await api(200, path + '&page=3')).data.projects, [])
+  }
+  rows.length = 0
+  assert.equal((await api(200, '/projects')).data.pagination.totalPages, 0)
+})
+
 const input = {
   title: '  Board  ', summary: 'Find projects', repoUrl: 'https://example.org',
   stuckAt: 'Testing', agreeToContinue: true,
@@ -70,9 +115,14 @@ test('public reads, authenticated posting and chapter permissions', async t => {
   t.mock.method(Project, 'findById', key => key === id ? record : null)
   let filter
   let records = [record]
+  t.mock.method(Project, 'countDocuments', () => records.length)
   t.mock.method(Project, 'find', query => ({
     sort(order) {
       filter = query
+      if (!query.owner) {
+        assert.deepEqual(order, { createdAt: -1, _id: -1 })
+        return { skip: n => ({ limit: size => records.slice(n, n + size) }) }
+      }
       assert.deepEqual(order, { createdAt: -1 })
       return records
     },
@@ -91,6 +141,7 @@ test('public reads, authenticated posting and chapter permissions', async t => {
   assert.equal(data.project.canDelete, true)
   const publicList = await api(200, '/projects')
   assert.deepEqual(filter, { status: 'open' })
+  assert.equal(publicList.data.pagination.page, 1)
   assert.deepEqual(publicList.data.projects[0].owner, { name: 'Ada' })
   assert.equal((await api(200, path)).data.project.canEdit, false)
   assert.equal((await api(200, '/me/projects', { cookie })).data.projects[0].pendingCount, 2)

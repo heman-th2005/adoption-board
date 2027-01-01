@@ -2,12 +2,15 @@ import cookieParser from 'cookie-parser';
 import auth from './routes/auth.js';
 import claims from './routes/claims.js';
 import express from 'express';
+import helmet from 'helmet';
 import mongoose from 'mongoose';
 import projects, { myProjects } from './routes/projects.js';
 
 const app = express();
 const mongoStates = ['disconnected', 'connected', 'connecting', 'disconnecting'];
 
+app.disable('x-powered-by');
+app.use(helmet());
 app.use(cookieParser());
 app.use('/api', (req, res, next) => {
   res.set('Cache-Control', 'private, no-store');

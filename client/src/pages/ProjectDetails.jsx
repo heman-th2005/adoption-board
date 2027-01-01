@@ -19,7 +19,8 @@ export default function ProjectDetails() {
     {notice && <p role="alert">{notice}</p>}
     <ProjectLoad key={revision} path={`/projects/${encodeURIComponent(id)}`}>{({ project }) =>
       <article>
-        <small>{project.status} · {project.difficulty} · Generation {project.generation}</small>
+        <span className="badge">{project.status.replaceAll('_', ' ')}</span>
+        <small>{project.difficulty} · Generation {project.generation}</small>
         <h1>{project.title}</h1>
         {project.owner && <p>By {project.owner.name}</p>}
         <ProjectActions project={project} refresh={refresh} onDeleted={() => navigate('/me', { replace: true })} />

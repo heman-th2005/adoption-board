@@ -11,7 +11,7 @@ export default function LineageTree({ chapterId }) {
           return <li key={_id}>
             <Link to={'/projects/' + _id} aria-current={current ? 'page' : undefined}>
               <strong>Generation {generation} · {owner?.name || 'Unknown owner'}</strong>
-              <span>{status.replaceAll('_', ' ')}{current && ' · Viewing now'}</span>
+              <span className="badge">{status.replaceAll('_', ' ')}{current && ' · Viewing now'}</span>
             </Link>
           </li>
         })}

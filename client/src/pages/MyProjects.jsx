@@ -16,7 +16,8 @@ export default function MyProjects() {
     <ProjectLoad key={revision} path="/me/projects">{({ projects }) => projects.length ?
       <div className="cards">{projects.map(project =>
         <article key={project._id}>
-          <small>{project.status.charAt(0).toUpperCase() + project.status.slice(1).replaceAll('_', ' ')} · Generation {project.generation}</small>
+          <span className="badge">{project.status.replaceAll('_', ' ')}</span>
+          <small>Generation {project.generation}</small>
           <h2><Link to={'/projects/' + project._id}>{project.title}</Link></h2>
           <p>{project.summary}</p>
           <p><Link to={'/projects/' + project._id}>View adoption requests ({project.pendingCount} pending)</Link></p>

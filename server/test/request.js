@@ -6,8 +6,9 @@ import app from '../src/app.js'
 
 process.env.JWT_SECRET = randomBytes(32).toString('hex')
 
-export async function api(status, path, { body, cookie, method = body === undefined ? 'GET' : 'POST' } = {}) {
+export async function api(status, path, { body, cookie, ip = '127.0.0.1', method = body === undefined ? 'GET' : 'POST' } = {}) {
   const req = new IncomingMessage(new Socket())
+  Object.defineProperty(req.socket, 'remoteAddress', { value: ip })
   req.url = '/api' + path
   req.method = method
   if (cookie) req.headers.cookie = cookie
@@ -31,5 +32,5 @@ export async function api(status, path, { body, cookie, method = body === undefi
     assert.ok(data.error.fields)
   }
   const header = [res.getHeader('set-cookie')].flat()[0]
-  return { data, header, cookie: header?.split(';')[0] }
+  return { data, header, headers: res.getHeaders(), cookie: header?.split(';')[0] }
 }

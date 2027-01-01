@@ -44,10 +44,11 @@ test('registration, password protection and signed sessions', async t => {
   }))
   t.mock.method(User, 'findById', id => user?.id === id ? user : null)
   const register = '/auth/register'
+  let client = 2
   for (const change of [{ name: ' ' }, { name: 'a'.repeat(61) }, { email: 'bad' },
     { password: '1234567' }, { password: body.password + 'a' }, { githubUrl: 'ftp://example.org' },
     { passwordHash: 'injected' }]) {
-    await api(400, register, { body: { ...body, ...change } })
+    await api(400, register, { ip: '127.0.0.' + client++, body: { ...body, ...change } })
   }
   const previous = process.env.NODE_ENV
   process.env.NODE_ENV = 'production'

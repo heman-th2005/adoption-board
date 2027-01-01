@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { rateLimit } from 'express-rate-limit'
 import bcrypt from 'bcrypt'
 import jwt from 'jsonwebtoken'
 import { z } from 'zod'
@@ -33,7 +34,17 @@ function validate(schema) {
   }
 }
 
-router.post('/register', validate(registerSchema), async (req, res) => {
+function authLimit(limit) {
+  return rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    message: { error: { message: 'Too many attempts. Please try again later.', fields: {} } },
+  })
+}
+
+router.post('/register', authLimit(5), validate(registerSchema), async (req, res) => {
   const { password, ...details } = req.body
   const passwordHash = await bcrypt.hash(password, 12)
   try {
@@ -46,7 +57,7 @@ router.post('/register', validate(registerSchema), async (req, res) => {
   }
 })
 
-router.post('/login', validate(loginSchema), async (req, res) => {
+router.post('/login', authLimit(10), validate(loginSchema), async (req, res) => {
   const { email, password } = req.body
   const user = await User.findOne({ email }).select('+passwordHash')
   if (!user || !await bcrypt.compare(password, user.passwordHash)) {
