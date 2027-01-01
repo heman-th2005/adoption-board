@@ -214,6 +214,45 @@ The server uses the Node.js test runner for authentication, project filters, per
 3. Review the proposed files and checks. Approve the plan on a work branch and choose **Run all** to execute the approved tasks.
 4. Inspect the diff, review test output and try the affected workflow locally before committing.
 
+## AI Development Experience with Code0
+
+### 1. Express backend creation
+
+I needed a way to check the API independently of the React app. Code0 helped me set up Express, enable JSON request parsing and add `GET /api/health`.
+
+I used `curl.exe http://localhost:4000/api/health` to check the first version. The response was `{"status":"ok"}`. That gave me a quick way to confirm the local server was responding before connecting the frontend.
+
+### 2. MongoDB Atlas integration
+
+I wanted the health check to show whether Express could reach MongoDB Atlas. Code0 helped me connect through Mongoose using `MONGODB_URI` and include the connection state in the response.
+
+I repeated the curl check and verified that the response now included `{"status":"ok","mongodb":"connected"}`. The endpoint also returns HTTP 503 when Mongoose is disconnected, so I can distinguish a database problem from an unreachable server.
+
+### 3. MongoDB-backed project posting and browsing
+
+I wanted a project submitted through React to appear on the public board. Code0 helped me define the project model and connect the posting form and Browse page to `POST /api/projects` and `GET /api/projects`.
+
+I checked the API with curl and verified in the browser that I could [post a project](#post-a-project) and find it on the board. Both views now use the same listings stored in MongoDB.
+
+### 4. Adoption requests and transactional ownership transfer
+
+I needed to transfer ownership while preserving the previous owner's work. Code0 helped me implement adoption requests and group the changes made on acceptance into one MongoDB transaction.
+
+I checked the [request view](#review-adoption-requests) and [project lineage](#trace-project-lineage) in the browser to verify the handoff. The previous chapter remains visible as `passed_on`, the adopter owns a new `active` chapter and the transaction declines competing pending requests.
+
+### 5. Search, security and automated testing
+
+I wanted visitors to narrow down listings and owners to retain control over project changes. Code0 helped me add keyword search, filters and pagination, strengthen permission checks and write automated tests.
+
+I checked the Browse controls in the browser and reviewed the [individual test results](#individual-test-results) for filters, permissions and handoff behavior. The [recorded server test run](#test-summary) finished with **22 passed, 0 failed and 0 skipped**.
+
+## Known Limitations
+
+- **Deployment.** I ran the app locally during development. I haven't verified a public deployment.
+- **Rate limiting.** Each server process keeps its own counters in memory. They reset on restart and aren't shared across instances.
+- **Transaction tests.** The automated tests use database mocks. They check the application's handoff logic but cannot confirm rollback or concurrency behavior on a live Atlas cluster.
+- **Mobile browsers.** I haven't independently verified the app in a mobile browser.
+
 ## Screenshots
 
 ### Browse an empty board
